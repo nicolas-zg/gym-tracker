@@ -44,7 +44,6 @@
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
-    padding-bottom: env(safe-area-inset-bottom);
   }
   h1, h2, h3, p { margin: 0; }
   button { font-family: inherit; }
@@ -56,14 +55,14 @@
   }
 
   .app-header {
-    padding: 16px 16px 8px;
+    padding: calc(16px + env(safe-area-inset-top)) 16px 8px;
     display: flex; align-items: center; justify-content: space-between;
     position: sticky; top: 0; background: var(--bg); z-index: 5;
   }
   .app-header h1 { font-size: 20px; font-weight: 700; }
   .app-header .date { color: var(--text-dim); font-size: 13px; }
 
-  .view { padding: 8px 16px 96px; max-width: 560px; margin: 0 auto; }
+  .view { padding: 8px 16px calc(96px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; }
 
   .card {
     background: var(--surface);
@@ -91,6 +90,7 @@
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   }
   .btn:active { opacity: 0.7; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
   .btn-primary { background: var(--accent); color: var(--accent-text); }
   .btn-danger { background: var(--danger); color: #fff; }
   .btn-ghost { background: transparent; color: var(--text-dim); padding: 8px; }
@@ -220,15 +220,22 @@
               <div class="active-entry">
                 <div class="active-entry-head">
                   <div class="active-entry-name" x-text="exerciseName(entry.exerciseId)"></div>
-                  <div class="entry-row-target" x-text="`target ${entry.targetSets}×${entry.targetReps}`"></div>
+                  <div class="entry-row-target" x-text="'target ' + targetLabel(entry)"></div>
                 </div>
                 <div class="active-entry-hint" x-show="hintFor(entry.exerciseId)" x-text="'Last: ' + hintFor(entry.exerciseId)"></div>
 
                 <template x-for="(set, sIdx) in entry.sets" :key="sIdx">
                   <div class="set-row">
                     <div class="set-idx" x-text="sIdx + 1"></div>
-                    <input type="number" inputmode="numeric" placeholder="reps" x-model.number="set.reps" @change="saveActiveSession()">
-                    <input type="number" inputmode="decimal" :placeholder="settings.unit" x-model.number="set.weight" @change="saveActiveSession()">
+                    <template x-if="entry.targetDuration == null">
+                      <input type="number" inputmode="numeric" placeholder="reps" x-model.number="set.reps" @change="saveActiveSession()">
+                    </template>
+                    <template x-if="entry.targetDuration == null">
+                      <input type="number" inputmode="decimal" :placeholder="settings.unit" x-model.number="set.weight" @change="saveActiveSession()">
+                    </template>
+                    <template x-if="entry.targetDuration != null">
+                      <input type="number" inputmode="numeric" placeholder="minutes" x-model.number="set.duration" @change="saveActiveSession()" style="grid-column: span 2;">
+                    </template>
                     <button class="icon-btn" @click="removeSet(idx, sIdx)">✕</button>
                   </div>
                 </template>
@@ -268,6 +275,9 @@
               <span style="color: var(--accent); font-size: 20px;">▶</span>
             </div>
           </template>
+
+          <div class="section-title">Or Generate One</div>
+          <button class="btn btn-block" @click="openGenerator()">✨ Generate a Workout</button>
         </div>
       </template>
 
@@ -307,7 +317,7 @@
             <div class="row-between">
               <div class="preset-card-main">
                 <div class="card-title" x-text="preset.name"></div>
-                <div class="preset-exercise-list" x-text="preset.exercises.map(e => exerciseName(e.exerciseId) + ' ' + e.targetSets + '×' + e.targetReps).join(', ')"></div>
+                <div class="preset-exercise-list" x-text="preset.exercises.map(e => exerciseName(e.exerciseId) + ' ' + targetLabel(e)).join(', ')"></div>
               </div>
               <div>
                 <button class="icon-btn" @click="openPresetModal(preset)">✎</button>
@@ -327,7 +337,7 @@
           <div class="card row-between">
             <div>
               <div class="card-title" x-text="ex.name"></div>
-              <div class="card-sub" x-text="ex.muscleGroup"></div>
+              <div class="card-sub" x-text="[ex.muscleGroup, ex.equipment].filter(Boolean).join(' · ')"></div>
             </div>
             <div>
               <button class="icon-btn" @click="openExerciseModal(ex)">✎</button>
@@ -344,6 +354,7 @@
       <div class="segmented" style="margin-bottom: 16px;">
         <button :class="{ active: tab === 'workouts' }" @click="tab = 'workouts'">Workouts</button>
         <button :class="{ active: tab === 'meals' }" @click="tab = 'meals'">Meals</button>
+        <button :class="{ active: tab === 'progress' }" @click="tab = 'progress'">Progress</button>
       </div>
 
       <div x-show="tab === 'workouts'">
@@ -362,7 +373,7 @@
             <template x-for="entry in session.entries" :key="entry.exerciseId">
               <div class="history-session-line">
                 <span x-text="exerciseName(entry.exerciseId)"></span>:
-                <span x-text="entry.sets.map(s => s.reps + '×' + s.weight).join(', ') || '—'"></span>
+                <span x-text="entry.sets.map(s => setLabel(s)).join(', ') || '—'"></span>
               </div>
             </template>
           </div>
@@ -384,6 +395,30 @@
               </div>
               <button class="icon-btn" @click="deleteMeal(meal.id)">✕</button>
             </div>
+          </div>
+        </template>
+      </div>
+
+      <div x-show="tab === 'progress'">
+        <div class="field">
+          <label>Exercise</label>
+          <select class="input" x-model="progressExerciseId">
+            <option value="">Choose exercise…</option>
+            <template x-for="ex in progressExercises()" :key="ex.id">
+              <option :value="ex.id" x-text="ex.name"></option>
+            </template>
+          </select>
+        </div>
+        <template x-if="!progressExerciseId">
+          <div class="empty-state">Pick an exercise to see your progress over time.</div>
+        </template>
+        <template x-if="progressExerciseId && !progressRows().length">
+          <div class="empty-state">No history for this exercise yet.</div>
+        </template>
+        <template x-for="(row, rowIdx) in progressRows()" :key="rowIdx">
+          <div class="card">
+            <div class="card-sub" x-text="formatDate(row.date)"></div>
+            <div class="history-session-line" x-text="row.entry.sets.map(s => setLabel(s)).join(', ') || '—'"></div>
           </div>
         </template>
       </div>
@@ -446,6 +481,14 @@
           </select>
         </div>
         <div class="field">
+          <label>Equipment</label>
+          <select class="input" x-model="exerciseForm.equipment">
+            <template x-for="eq in EQUIPMENT_TYPES" :key="eq">
+              <option :value="eq" x-text="eq"></option>
+            </template>
+          </select>
+        </div>
+        <div class="field">
           <label>Notes</label>
           <textarea class="input" x-model="exerciseForm.notes" placeholder="Optional"></textarea>
         </div>
@@ -469,9 +512,21 @@
         <template x-for="(pe, idx) in presetForm.exercises" :key="idx">
           <div class="entry-row">
             <div class="entry-row-name" x-text="exerciseName(pe.exerciseId)"></div>
-            <input type="number" class="input" style="width:56px;" x-model.number="pe.targetSets">
-            <span style="color: var(--text-dim);">×</span>
-            <input type="number" class="input" style="width:56px;" x-model.number="pe.targetReps">
+            <template x-if="pe.targetDuration == null">
+              <input type="number" class="input" style="width:56px;" x-model.number="pe.targetSets">
+            </template>
+            <template x-if="pe.targetDuration == null">
+              <span style="color: var(--text-dim);">×</span>
+            </template>
+            <template x-if="pe.targetDuration == null">
+              <input type="number" class="input" style="width:56px;" x-model.number="pe.targetReps">
+            </template>
+            <template x-if="pe.targetDuration != null">
+              <input type="number" class="input" style="width:64px;" x-model.number="pe.targetDuration">
+            </template>
+            <template x-if="pe.targetDuration != null">
+              <span style="color: var(--text-dim); font-size: 13px;">min</span>
+            </template>
             <button class="icon-btn" @click="moveExerciseInPresetForm(idx, -1)">↑</button>
             <button class="icon-btn" @click="moveExerciseInPresetForm(idx, 1)">↓</button>
             <button class="icon-btn" @click="removeExerciseFromPresetForm(idx)">✕</button>
@@ -530,13 +585,72 @@
       </div>
     </div>
 
+    <!-- ============ WORKOUT GENERATOR MODAL ============ -->
+    <div class="modal-overlay" x-show="showGenerator" x-cloak @click.self="showGenerator = false">
+      <div class="modal">
+        <template x-if="generatorStep === 'form'">
+          <div>
+            <div class="modal-title">Generate a Workout</div>
+            <label style="display:block; font-size: 13px; color: var(--text-dim); margin-bottom: 6px;">Muscle groups (and/or Cardio)</label>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px;">
+              <template x-for="mg in GENERATOR_MUSCLE_GROUPS" :key="mg">
+                <button type="button" class="btn btn-sm" :class="{ 'btn-primary': generatorForm.muscleGroups.includes(mg) }" @click="toggleGeneratorMuscleGroup(mg)" x-text="mg"></button>
+              </template>
+            </div>
+            <div class="field">
+              <label>Duration (minutes)</label>
+              <input class="input" type="number" inputmode="numeric" x-model.number="generatorForm.duration">
+            </div>
+            <div class="card-sub" x-show="generatorError" x-text="generatorError" style="margin-bottom: 10px;"></div>
+            <div class="modal-actions">
+              <button class="btn" @click="showGenerator = false">Cancel</button>
+              <button class="btn btn-primary" :disabled="!generatorForm.muscleGroups.length" @click="generateWorkout()">Generate</button>
+            </div>
+          </div>
+        </template>
+
+        <template x-if="generatorStep === 'preview' && generatedWorkout">
+          <div>
+            <div class="modal-title" x-text="generatedWorkout.name"></div>
+            <template x-for="(e, eIdx) in generatedWorkout.exercises" :key="eIdx">
+              <div class="entry-row">
+                <div class="entry-row-name" x-text="exerciseName(e.exerciseId)"></div>
+                <div class="entry-row-target" x-text="targetLabel(e)"></div>
+                <button class="icon-btn" @click="removeGeneratedExercise(eIdx)">✕</button>
+              </div>
+            </template>
+
+            <div class="exercise-picker-row">
+              <select class="input" x-model="generatorAddExerciseId">
+                <option value="">Add exercise…</option>
+                <template x-for="ex in exercises" :key="ex.id">
+                  <option :value="ex.id" x-text="ex.name"></option>
+                </template>
+              </select>
+              <button class="btn btn-sm" @click="addExerciseToGeneratedWorkout()">Add</button>
+            </div>
+
+            <div class="modal-actions">
+              <button class="btn" @click="generatorStep = 'form'">Back</button>
+              <button class="btn" @click="regenerateWorkout()">Regenerate</button>
+            </div>
+            <div class="modal-actions">
+              <button class="btn" :disabled="!generatedWorkout.exercises.length" @click="saveGeneratedAsPreset()">Save as Preset</button>
+              <button class="btn btn-primary" :disabled="!generatedWorkout.exercises.length" @click="startGeneratedWorkout()">Start Now</button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
   </div>
 
 <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.5/dist/cdn.min.js" defer></script>
 <script src="db.js"></script>
 <script src="app.js"></script>
 <script>
-  if ('serviceWorker' in navigator) {
+  const isLocalhost = ['localhost', '127.0.0.1'].includes(location.hostname);
+  if ('serviceWorker' in navigator && !isLocalhost) {
     window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));
   }
 </script>

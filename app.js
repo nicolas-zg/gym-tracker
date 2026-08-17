@@ -1,4 +1,6 @@
 const MUSCLE_GROUPS = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 'Full Body', 'Other'];
+const GENERATOR_MUSCLE_GROUPS = MUSCLE_GROUPS.filter(mg => mg !== 'Other');
+const EQUIPMENT_TYPES = ['Bodyweight', 'Free Weights', 'Machine'];
 const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 
 function todayISO() {
@@ -32,10 +34,13 @@ function gymApp() {
     todayMeals: [],
     historySessions: [],
     historyMeals: [],
+    progressExerciseId: '',
 
     showExerciseModal: false,
-    exerciseForm: { id: null, name: '', muscleGroup: 'Other', notes: '' },
+    exerciseForm: { id: null, name: '', muscleGroup: 'Other', equipment: 'Free Weights', notes: '' },
     MUSCLE_GROUPS,
+    EQUIPMENT_TYPES,
+    GENERATOR_MUSCLE_GROUPS,
 
     showPresetModal: false,
     presetForm: { id: null, name: '', exercises: [] },
@@ -47,6 +52,13 @@ function gymApp() {
 
     showAddExercisePicker: false,
     addExercisePickerId: '',
+
+    showGenerator: false,
+    generatorStep: 'form',
+    generatorForm: { muscleGroups: [], duration: 45 },
+    generatedWorkout: null,
+    generatorError: '',
+    generatorAddExerciseId: '',
 
     async init() {
       await DB.seed();
@@ -79,6 +91,15 @@ function gymApp() {
 
     exerciseName(id) {
       return this.exercises.find(e => e.id === id)?.name || '(deleted exercise)';
+    },
+    isCardio(exerciseId) {
+      return this.exercises.find(e => e.id === exerciseId)?.muscleGroup === 'Cardio';
+    },
+    targetLabel(pe) {
+      return pe.targetDuration != null ? `${pe.targetDuration} min` : `${pe.targetSets}×${pe.targetReps}`;
+    },
+    setLabel(set) {
+      return set.duration != null ? `${set.duration} min` : `${set.reps}×${set.weight}`;
     },
 
     // ---------- Theme / Settings ----------
@@ -130,7 +151,7 @@ function gymApp() {
     openExerciseModal(ex) {
       this.exerciseForm = ex
         ? { ...ex }
-        : { id: null, name: '', muscleGroup: 'Other', notes: '' };
+        : { id: null, name: '', muscleGroup: 'Other', equipment: 'Free Weights', notes: '' };
       this.showExerciseModal = true;
     },
     async saveExercise() {
@@ -156,11 +177,11 @@ function gymApp() {
     },
     addExerciseToPresetForm() {
       if (!this.presetPickerExerciseId) return;
-      this.presetForm.exercises.push({
-        exerciseId: this.presetPickerExerciseId,
-        targetSets: 3,
-        targetReps: 10,
-      });
+      this.presetForm.exercises.push(
+        this.isCardio(this.presetPickerExerciseId)
+          ? { exerciseId: this.presetPickerExerciseId, targetDuration: 20 }
+          : { exerciseId: this.presetPickerExerciseId, targetSets: 3, targetReps: 10 }
+      );
       this.presetPickerExerciseId = '';
     },
     removeExerciseFromPresetForm(idx) {
@@ -185,6 +206,92 @@ function gymApp() {
       await this._loadMasterData();
     },
 
+    // ---------- Workout generator ----------
+    openGenerator() {
+      this.generatorForm = { muscleGroups: [], duration: 45 };
+      this.generatedWorkout = null;
+      this.generatorError = '';
+      this.generatorStep = 'form';
+      this.showGenerator = true;
+    },
+    toggleGeneratorMuscleGroup(mg) {
+      const list = this.generatorForm.muscleGroups;
+      const idx = list.indexOf(mg);
+      if (idx === -1) list.push(mg); else list.splice(idx, 1);
+    },
+    generateWorkout() {
+      const duration = Math.max(5, this.generatorForm.duration || 45);
+      const groups = this.generatorForm.muscleGroups;
+      const strengthGroups = groups.filter(g => g !== 'Cardio');
+      const wantsCardio = groups.includes('Cardio');
+
+      let cardioMinutes = 0;
+      if (wantsCardio && strengthGroups.length) cardioMinutes = Math.min(20, Math.round(duration / 3));
+      else if (wantsCardio) cardioMinutes = duration;
+      let strengthMinutes = duration - cardioMinutes;
+
+      const MIN_PER_EXERCISE = 7;
+      const pools = strengthGroups.map(g => this._shuffle(this.exercises.filter(e => e.muscleGroup === g)));
+      const picked = [];
+      let round = 0;
+      while (strengthMinutes >= MIN_PER_EXERCISE && pools.some(p => p.length > round)) {
+        for (const pool of pools) {
+          if (strengthMinutes < MIN_PER_EXERCISE) break;
+          const ex = pool[round];
+          if (!ex) continue;
+          picked.push({ exerciseId: ex.id, targetSets: 3, targetReps: 10 });
+          strengthMinutes -= MIN_PER_EXERCISE;
+        }
+        round++;
+      }
+
+      if (cardioMinutes > 0) {
+        const cardioPool = this._shuffle(this.exercises.filter(e => e.muscleGroup === 'Cardio'));
+        if (cardioPool.length) picked.push({ exerciseId: cardioPool[0].id, targetDuration: cardioMinutes });
+      }
+
+      if (!picked.length) {
+        this.generatorError = 'No exercises available for the selected muscle groups — add some in Plans → Exercises.';
+        return;
+      }
+      this.generatorError = '';
+      this.generatedWorkout = { name: `Generated Workout — ${duration} min`, exercises: picked };
+      this.generatorStep = 'preview';
+    },
+    regenerateWorkout() {
+      this.generateWorkout();
+    },
+    removeGeneratedExercise(idx) {
+      this.generatedWorkout.exercises.splice(idx, 1);
+    },
+    addExerciseToGeneratedWorkout() {
+      if (!this.generatorAddExerciseId) return;
+      this.generatedWorkout.exercises.push(
+        this.isCardio(this.generatorAddExerciseId)
+          ? { exerciseId: this.generatorAddExerciseId, targetDuration: 20 }
+          : { exerciseId: this.generatorAddExerciseId, targetSets: 3, targetReps: 10 }
+      );
+      this.generatorAddExerciseId = '';
+    },
+    _shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    },
+    async startGeneratedWorkout() {
+      await this.startSession(this.generatedWorkout);
+      this.showGenerator = false;
+      this.generatedWorkout = null;
+      this.generatorStep = 'form';
+    },
+    saveGeneratedAsPreset() {
+      this.openPresetModal({ id: null, name: this.generatedWorkout.name, exercises: this.generatedWorkout.exercises });
+      this.showGenerator = false;
+    },
+
     // ---------- Active workout session ----------
     async _loadSessionHints() {
       const doneSessions = (await DB.getAll('sessions'))
@@ -203,7 +310,7 @@ function gymApp() {
     hintFor(exerciseId) {
       const sets = this.sessionHints[exerciseId];
       if (!sets || !sets.length) return null;
-      return sets.map(s => `${s.reps}×${s.weight}`).join(', ');
+      return sets.map(s => this.setLabel(s)).join(', ');
     },
     async startSession(preset) {
       const session = {
@@ -218,12 +325,10 @@ function gymApp() {
         entries: [],
       };
       for (const pe of preset.exercises) {
-        session.entries.push({
-          exerciseId: pe.exerciseId,
-          targetSets: pe.targetSets,
-          targetReps: pe.targetReps,
-          sets: [],
-        });
+        const entry = { exerciseId: pe.exerciseId, sets: [] };
+        if (pe.targetDuration != null) entry.targetDuration = pe.targetDuration;
+        else { entry.targetSets = pe.targetSets; entry.targetReps = pe.targetReps; }
+        session.entries.push(entry);
       }
       await DB.put('sessions', session);
       this.activeSession = session;
@@ -232,12 +337,11 @@ function gymApp() {
     },
     async addExerciseToActiveSession() {
       if (!this.addExercisePickerId) return;
-      this.activeSession.entries.push({
-        exerciseId: this.addExercisePickerId,
-        targetSets: 3,
-        targetReps: 10,
-        sets: [],
-      });
+      this.activeSession.entries.push(
+        this.isCardio(this.addExercisePickerId)
+          ? { exerciseId: this.addExercisePickerId, targetDuration: 20, sets: [] }
+          : { exerciseId: this.addExercisePickerId, targetSets: 3, targetReps: 10, sets: [] }
+      );
       this.addExercisePickerId = '';
       this.showAddExercisePicker = false;
       await this.saveActiveSession();
@@ -246,10 +350,14 @@ function gymApp() {
     async addSet(entryIdx) {
       const entry = this.activeSession.entries[entryIdx];
       const last = entry.sets[entry.sets.length - 1];
-      entry.sets.push({
-        reps: last ? last.reps : entry.targetReps,
-        weight: last ? last.weight : 0,
-      });
+      if (entry.targetDuration != null) {
+        entry.sets.push({ duration: last ? last.duration : entry.targetDuration });
+      } else {
+        entry.sets.push({
+          reps: last ? last.reps : entry.targetReps,
+          weight: last ? last.weight : 0,
+        });
+      }
       await this.saveActiveSession();
     },
     async removeSet(entryIdx, setIdx) {
@@ -329,6 +437,17 @@ function gymApp() {
       if (!confirm('Delete this workout from history?')) return;
       await DB.delete('sessions', id);
       this.historySessions = this.historySessions.filter(s => s.id !== id);
+    },
+    progressExercises() {
+      const ids = new Set();
+      for (const s of this.historySessions) for (const e of s.entries) ids.add(e.exerciseId);
+      return this.exercises.filter(ex => ids.has(ex.id));
+    },
+    progressRows() {
+      if (!this.progressExerciseId) return [];
+      return this.historySessions
+        .filter(s => s.entries.some(e => e.exerciseId === this.progressExerciseId))
+        .map(s => ({ date: s.date, entry: s.entries.find(e => e.exerciseId === this.progressExerciseId) }));
     },
 
     formatDate,
