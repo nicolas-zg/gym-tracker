@@ -439,6 +439,7 @@
       </div>
 
       <div class="section-title">Backup</div>
+      <div style="font-size: 13px; margin-bottom: 10px;" :style="{ color: (!settings.lastBackupAt || (Date.now() - new Date(settings.lastBackupAt)) / 86400000 >= 14) ? 'var(--warn)' : 'var(--text-dim)' }" x-text="backupReminder()"></div>
       <button class="btn btn-block" @click="exportData()">Export Data (JSON)</button>
       <label class="btn btn-block" style="margin-top: 10px; display: block; text-align: center;">
         Import Data

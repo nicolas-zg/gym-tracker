@@ -61,6 +61,7 @@ function gymApp() {
     generatorAddExerciseId: '',
 
     async init() {
+      if (navigator.storage?.persist) await navigator.storage.persist();
       await DB.seed();
       this.settings = await DB.get('settings', 'prefs');
       this._applyTheme(this.settings.theme);
@@ -123,6 +124,14 @@ function gymApp() {
       a.download = `gym-tracker-backup-${todayISO()}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
+      this.settings.lastBackupAt = new Date().toISOString();
+      await DB.put('settings', this.settings);
+    },
+    backupReminder() {
+      if (!this.settings.lastBackupAt) return 'Never backed up — storage can be cleared without warning.';
+      const days = Math.floor((Date.now() - new Date(this.settings.lastBackupAt)) / 86400000);
+      if (days < 14) return `Last backup: ${days === 0 ? 'today' : days + 'd ago'}`;
+      return `Last backup ${days}d ago — export a fresh copy.`;
     },
     async importData(event) {
       const file = event.target.files[0];
