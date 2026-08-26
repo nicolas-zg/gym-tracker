@@ -447,6 +447,19 @@ function gymApp() {
       await DB.delete('sessions', id);
       this.historySessions = this.historySessions.filter(s => s.id !== id);
     },
+    sessionSummary(session) {
+      const totalSets = session.entries.reduce((sum, e) => sum + e.sets.length, 0);
+      const parts = [`${session.entries.length} exercise${session.entries.length === 1 ? '' : 's'}`];
+      if (totalSets) parts.push(`${totalSets} set${totalSets === 1 ? '' : 's'}`);
+      const duration = this.sessionDurationLabel(session);
+      if (duration) parts.push(duration);
+      return parts.join(' · ');
+    },
+    sessionDurationLabel(session) {
+      if (!session.finishedAt || !session.startedAt) return null;
+      const mins = Math.round((new Date(session.finishedAt) - new Date(session.startedAt)) / 60000);
+      return mins > 0 ? `${mins} min` : null;
+    },
     progressExercises() {
       const ids = new Set();
       for (const s of this.historySessions) for (const e of s.entries) ids.add(e.exerciseId);

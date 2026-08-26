@@ -362,18 +362,25 @@
           <div class="empty-state">No completed workouts yet.</div>
         </template>
         <template x-for="session in historySessions" :key="session.id">
-          <div class="card">
-            <div class="row-between">
+          <div class="card" x-data="{ expanded: false }">
+            <div class="row-between" style="cursor: pointer;" @click="expanded = !expanded">
               <div>
                 <div class="card-title" x-text="session.presetName"></div>
-                <div class="card-sub" x-text="formatDate(session.date)"></div>
+                <div class="card-sub" x-text="formatDate(session.date) + ' · ' + sessionSummary(session)"></div>
               </div>
-              <button class="icon-btn" @click="deleteSession(session.id)">✕</button>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="color: var(--text-dim); font-size: 12px;" x-text="expanded ? '▾' : '▸'"></span>
+                <button class="icon-btn" @click.stop="deleteSession(session.id)">✕</button>
+              </div>
             </div>
-            <template x-for="entry in session.entries" :key="entry.exerciseId">
-              <div class="history-session-line">
-                <span x-text="exerciseName(entry.exerciseId)"></span>:
-                <span x-text="entry.sets.map(s => setLabel(s)).join(', ') || '—'"></span>
+            <template x-if="expanded">
+              <div style="margin-top: 8px;">
+                <template x-for="entry in session.entries" :key="entry.exerciseId">
+                  <div class="history-session-line">
+                    <span x-text="exerciseName(entry.exerciseId)"></span>:
+                    <span x-text="entry.sets.map(s => setLabel(s)).join(', ') || '—'"></span>
+                  </div>
+                </template>
               </div>
             </template>
           </div>
